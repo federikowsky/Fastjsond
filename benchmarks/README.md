@@ -124,3 +124,21 @@ Note: std.json doesn't detect trailing content errors (false positives).
 - Memory pressure affects large payload tests
 - GB tests require 16GB+ RAM
 - `fastjsond.std` copies data for std.json compatibility
+
+## DOM lifetime cost, 13 December 2026
+
+[Exact driver](evidence/2026-12-13/dom_cost.cpp), [final A/A–A/B rows](evidence/2026-12-13/accepted-control.csv), [design experiment](evidence/2026-12-13/design-controls.csv). A1/A2 are two runs of `23a51d692103a0b77cba153afa2994df0c14f4d3`; B is `a07a5e3ad55e90ca8574552706b4c3d41b27a785`. Each pair parses two ordinary objects, reads both integer members and checks them. The overlap case retains both documents. All old overlap pairs were incorrect: their times are ineligible.
+
+From each revision (use the same dated driver for both):
+
+```sh
+make -j2 build/api.o build/simdjson.o CXX=c++
+c++ -O2 -std=c++17 -DNDEBUG -march=native -Isource/fastjsond/c \
+  /path/to/dom_cost.cpp build/api.o build/simdjson.o -o dom-cost
+taskset -c 5 ./dom-cost sequential 0 30000
+taskset -c 5 ./dom-cost overlap 4096 30000
+```
+
+Cross both lifetime modes with 0 and 4,096 padding characters **inside** the JSON string. Each fresh process warms 1,000 pairs, then measures 30,000 pairs; divide elapsed ns by 60,000 for ns/document including lookup and release. Rotate A1/B/A2 for five blocks. Compile separately with `-DCOUNT_NEW` to count requested C++ new/new[] calls and bytes; those timings have no performance standing. These counters do not cover the whole native allocator or D-GC. Linux x86-64 container, AMD EPYC 9V74, GCC 14.2; CPU quota/hypervisor placement unavailable. Absolute timings are indicative.
+
+The design experiment held the entire parser (`engine`), allocated a fresh DOM per parse (`fresh`), or retained only the DOM tape (`tape`). Compared with allocating every DOM, retaining the tape removed two counted C++ allocations per warm sequential parse. Live-overlap costs include new DOM storage; they depend on payload and lifetime.
