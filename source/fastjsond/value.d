@@ -221,15 +221,7 @@ struct Value {
      */
     Value opIndex(const(char)[] key) {
         fj_value result;
-        FjError err;
-        
-        // Use null-terminated version if possible
-        if (key.length > 0 && key.ptr[key.length] == '\0') {
-            err = fj_value_get_field(handle, key.ptr, &result);
-        } else {
-            err = fj_value_get_field_len(handle, key.ptr, key.length, &result);
-        }
-        
+        auto err = fj_value_get_field_len(handle, key.ptr, key.length, &result);
         if (err != FjError.success) {
             throw new JsonException(cast(JsonError) err);
         }
@@ -238,19 +230,7 @@ struct Value {
     
     /// Check if object has field
     bool hasKey(const(char)[] key) @nogc nothrow {
-        // Need null-terminated for C API
-        if (key.length == 0) return false;
-        
-        // Check if already null-terminated
-        if (key.ptr[key.length] == '\0') {
-            return fj_value_has_field(handle, key.ptr);
-        }
-        
-        // Need to make a copy - can't do in @nogc
-        // Fall back to trying to get the field
-        fj_value result;
-        auto err = fj_value_get_field_len(handle, key.ptr, key.length, &result);
-        return err == FjError.success;
+        return fj_value_get_field_len(handle, key.ptr, key.length, null) == FjError.success;
     }
     
     /// Get number of fields in object

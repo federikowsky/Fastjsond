@@ -8,6 +8,7 @@
 #include "simdjson.h"
 
 #include <new>
+#include <memory>
 #include <cstring>
 
 using namespace simdjson;
@@ -17,20 +18,17 @@ using namespace simdjson;
  * ============================================================================ */
 
 struct fj_parser_s {
-    dom::parser parser;
-    
-    fj_parser_s(size_t max_capacity) {
-        if (max_capacity > 0) {
-            parser.set_max_capacity(max_capacity);
-        }
-    }
+    dom::parser engine;
+    std::shared_ptr<dom::document> tape = std::make_shared<dom::document>();
+
+    explicit fj_parser_s(size_t capacity)
+        : engine(capacity ? capacity : SIMDJSON_MAXSIZE_BYTES) {}
 };
 
 struct fj_document_s {
+    // Strings and tape belong to the parsed document, not the parser workspace.
+    std::shared_ptr<dom::document> tape;
     dom::element root;
-    fj_error error;
-    
-    fj_document_s() : error(FJ_SUCCESS) {}
 };
 
 struct fj_array_iter_s {
@@ -134,17 +132,18 @@ fj_error fj_parser_parse(fj_parser p, const char* json, size_t len, fj_document*
     }
     
     try {
-        auto result = p->parser.parse(json, len);
+        // Reuse the warm tape unless an earlier document still holds it.
+        if (!p->tape.unique()) p->tape = std::make_shared<dom::document>();
+        auto result = p->engine.parse_into_document(*p->tape, json, len);
         if (result.error()) {
             *doc = nullptr;
             return map_error(result.error());
         }
-        
-        auto d = new fj_document_s();
-        d->root = result.value();
-        d->error = FJ_SUCCESS;
-        *doc = d;
+        *doc = new fj_document_s{p->tape, result.value()};
         return FJ_SUCCESS;
+    } catch (const std::bad_alloc&) {
+        *doc = nullptr;
+        return FJ_ERROR_MEMALLOC;
     } catch (...) {
         *doc = nullptr;
         return FJ_ERROR_UNEXPECTED_ERROR;
@@ -152,7 +151,7 @@ fj_error fj_parser_parse(fj_parser p, const char* json, size_t len, fj_document*
 }
 
 fj_error fj_parser_parse_padded(fj_parser p, const char* json, size_t len, fj_document* doc) {
-    /* For padded input, simdjson can skip the copy */
+    /* This entry currently uses the same copying parse path. */
     return fj_parser_parse(p, json, len, doc);
 }
 
@@ -172,7 +171,7 @@ fj_value fj_document_root(fj_document doc) {
 }
 
 fj_error fj_document_error(fj_document doc) {
-    return doc ? doc->error : FJ_ERROR_UNINITIALIZED;
+    return doc ? FJ_SUCCESS : FJ_ERROR_UNINITIALIZED;
 }
 
 const char* fj_error_message(fj_error err) {
@@ -345,14 +344,16 @@ fj_error fj_value_get_field(fj_value v, const char* key, fj_value* out) {
 }
 
 fj_error fj_value_get_field_len(fj_value v, const char* key, size_t key_len, fj_value* out) {
-    if (!v.impl || !key || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!v.impl || (!key && key_len)) return FJ_ERROR_UNINITIALIZED;
     
     auto obj_result = get_element(v)->get_object();
     if (obj_result.error()) return map_error(obj_result.error());
     
-    auto field_result = obj_result.value()[std::string_view(key, key_len)];
+    auto field_result = obj_result.value()[std::string_view(key ? key : "", key_len)];
     if (field_result.error()) return map_error(field_result.error());
     
+    if (!out) return FJ_SUCCESS;  // presence query; no child view requested
+
     static thread_local dom::element stored_elements[256];
     static thread_local size_t stored_idx = 0;
     stored_idx = (stored_idx + 1) % 256;

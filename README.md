@@ -418,6 +418,8 @@ try {
 ## Thread Safety
 
 **Native API:**
+- A live `Document` retains its DOM tape and decoded strings across subsequent parses on the same `Parser`. Sequential parses reuse the warm tape. Copy strings that must outlive the document. Read child `Value` handles promptly: retaining them across unrelated traversals is not a supported stability guarantee.
+- Object keys are matched by the complete D slice, including empty names and embedded zero bytes.
 - `Parser` is **NOT thread-safe** - use one per thread (thread-local recommended)
 - `Document` is **NOT thread-safe** - owned by creating thread
 - `Value` is **NOT thread-safe** - borrows from Document

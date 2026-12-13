@@ -514,8 +514,7 @@ string name = json["name"].str;
 
 ### Critical: Zero-Copy String Lifetime
 
-Native API strings point into the original JSON buffer. They are valid only
-while the Document exists:
+Native strings borrow decoded storage retained by their Document. A second parse on the same Parser has separate storage while the first Document is live. A sequential parse can reuse the released tape. Keep the Document alive, and copy a string if it must escape. Child Value handles returned by lookups/iterators have a separate transient-view limitation; do not retain them across unrelated traversals.
 
 ```d
 const(char)[] getString() {

@@ -74,9 +74,9 @@ help:
 	@echo "  make rebuild      - Clean and rebuild"
 	@echo ""
 	@echo "Test Targets:"
-	@echo "  make test         - Run native API tests (30 tests)"
+	@echo "  make test         - Run native API tests"
 	@echo "  make test-std     - Run std API tests (36 tests)"
-	@echo "  make test-all     - Run all tests (66 tests)"
+	@echo "  make test-all     - Run all native and std tests"
 	@echo ""
 	@echo "Benchmark Targets:"
 	@echo "  make bench        - Run basic benchmarks"
@@ -154,7 +154,7 @@ test-all: $(BUILD_DIR)/native_test $(BUILD_DIR)/std_test
 	@echo ""
 	@$(BUILD_DIR)/std_test
 	@echo ""
-	@echo "✓ All 66 tests passed!"
+	@echo "✓ All native and std tests passed!"
 
 # Build all tests
 tests-build: $(TEST_TARGETS)

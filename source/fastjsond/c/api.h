@@ -223,7 +223,8 @@ fj_error fj_value_get_string(fj_value v, const char** out, size_t* len);
 fj_error fj_value_get_field(fj_value v, const char* key, fj_value* out);
 
 /**
- * Get object field by key with length.
+ * Match exactly key_len bytes. A zero-length key may have a null pointer.
+ * Pass a null output to test presence without materializing a child view.
  */
 fj_error fj_value_get_field_len(fj_value v, const char* key, size_t key_len, fj_value* out);
 
