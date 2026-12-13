@@ -13,8 +13,9 @@ import fastjsond.bindings;
 /**
  * Parsed JSON Document.
  *
- * Owns the parsed JSON data. Value references borrow from this Document
- * and become invalid when the Document is destroyed.
+ * Owns a lease on the parsed DOM tape. The parser can parse again or go out
+ * of scope without invalidating the document. Strings borrow from this tape.
+ * Child Value handles used for traversal are transient; copy out what must escape.
  *
  * Move-only semantics: cannot be copied, only moved.
  *

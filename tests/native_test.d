@@ -49,6 +49,27 @@ void main() {
         return doc.valid;
     });
     
+    test("Independent documents from one parser", {
+        auto parser = Parser.create();
+        auto first = parser.parse(`{"count":17,"name":"left"}`);
+        auto second = parser.parse(`{"count":42,"name":"right"}`);
+        return first.valid && second.valid &&
+               first.root["count"].getInt == 17 && second.root["count"].getInt == 42 &&
+               first.root["name"].getString == "left" && second.root["name"].getString == "right";
+    });
+
+    test("Document outlives parser and a failed subsequent parse", {
+        Document makeDocument() {
+            auto parser = Parser.create();
+            auto kept = parser.parse(`{"label":"still here"}`);
+            auto bad = parser.parse(`{`);
+            if (bad.valid) throw new Exception("incomplete input accepted");
+            return kept;
+        }
+        auto kept = makeDocument();
+        return kept.valid && kept.root["label"].getString == "still here";
+    });
+
     test("Parse empty input fails", {
         auto parser = Parser.create();
         auto doc = parser.parse("");
@@ -172,6 +193,17 @@ void main() {
                doc.root["matrix"][1][1].getInt == 4;
     });
     
+    test("Empty, sliced and embedded-zero member names use their complete length", {
+        auto parser = Parser.create();
+        auto doc = parser.parse(`{"":8,"north":1,"north\u0000west":2}`);
+        const(char)[] empty;
+        string longer = "northbound";
+        return doc.root.hasKey(empty) && doc.root[empty].getInt == 8 &&
+               doc.root.hasKey(longer[0 .. 5]) && doc.root[longer[0 .. 5]].getInt == 1 &&
+               doc.root.hasKey("north\0west") && doc.root["north\0west"].getInt == 2 &&
+               !doc.root.hasKey("north\0east");
+    });
+
     test("hasKey check", {
         auto parser = Parser.create();
         auto doc = parser.parse(`{"exists": true}`);

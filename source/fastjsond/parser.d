@@ -81,8 +81,8 @@ struct Parser {
     /**
      * Parse JSON string.
      *
-     * The input string is NOT copied - ensure it remains valid while
-     * accessing zero-copy string values from the resulting Document.
+     * A successful document retains its decoded tape and strings. Later parses
+     * can reuse this Parser while earlier documents remain alive.
      *
      * Params:
      *   json = JSON string to parse
@@ -123,7 +123,7 @@ struct Parser {
      * Parse with pre-padded buffer.
      *
      * For maximum performance, provide a buffer with SIMDJSON_PADDING (64)
-     * extra bytes at the end. This avoids an internal copy.
+     * extra bytes at the end. This binding currently uses the ordinary parse path.
      *
      * Params:
      *   json = JSON string with padding bytes after
