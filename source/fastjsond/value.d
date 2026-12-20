@@ -12,6 +12,14 @@ module fastjsond.value;
 import fastjsond.types;
 import fastjsond.bindings;
 
+// A mismatched or uninitialized view has no iterable entries. A native
+// failure on a valid container must not be reported as a successful empty walk.
+private bool iterationReady(FjError error) {
+    if (error == FjError.success) return true;
+    if (error == FjError.incorrectType || error == FjError.uninitialized) return false;
+    throw new JsonException(cast(JsonError) error);
+}
+
 /**
  * JSON Value - borrowed reference to a JSON element.
  *
@@ -290,7 +298,7 @@ struct Value {
     /// Iterate array elements
     int opApply(scope int delegate(Value) dg) {
         fj_array_iter iter;
-        if (fj_array_iter_new(handle, &iter) != FjError.success) {
+        if (!iterationReady(fj_array_iter_new(handle, &iter))) {
             return 0;
         }
         scope(exit) fj_array_iter_free(iter);
@@ -307,7 +315,7 @@ struct Value {
     /// Iterate array elements with index
     int opApply(scope int delegate(size_t, Value) dg) {
         fj_array_iter iter;
-        if (fj_array_iter_new(handle, &iter) != FjError.success) {
+        if (!iterationReady(fj_array_iter_new(handle, &iter))) {
             return 0;
         }
         scope(exit) fj_array_iter_free(iter);
@@ -325,7 +333,7 @@ struct Value {
     /// Iterate object key-value pairs
     int opApply(scope int delegate(const(char)[], Value) dg) {
         fj_object_iter iter;
-        if (fj_object_iter_new(handle, &iter) != FjError.success) {
+        if (!iterationReady(fj_object_iter_new(handle, &iter))) {
             return 0;
         }
         scope(exit) fj_object_iter_free(iter);

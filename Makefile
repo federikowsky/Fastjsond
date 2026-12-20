@@ -152,8 +152,18 @@ $(BUILD_DIR)/value_abi.o: $(TEST_DIR)/value_abi.c $(C_SRC_DIR)/api.h | $(BUILD_D
 $(BUILD_DIR)/value_abi: $(BUILD_DIR)/value_abi.o $(LIB_OUT)
 	$(CXX) $^ -o $@
 
+# GNU ld injects a single native iterator setup failure in the test binary.
+ifeq ($(UNAME_S),Linux)
+ITERATOR_FAILURE_TEST := $(BUILD_DIR)/iterator_failure
+$(BUILD_DIR)/iterator_failure_wrap.o: $(TEST_DIR)/fixtures/iterator_failure.c $(C_SRC_DIR)/api.h | $(BUILD_DIR)
+	$(CC) -std=c11 -I$(C_SRC_DIR) -c $< -o $@
+
+$(BUILD_DIR)/iterator_failure: $(TEST_DIR)/fixtures/iterator_failure.d $(BUILD_DIR)/iterator_failure_wrap.o $(LIB_OUT)
+	$(DC) $(DFLAGS) -release $^ $(CXX_LINK_FLAG) -L--wrap=fj_array_iter_new -L--wrap=fj_object_iter_new -of=$@
+endif
+
 # Run all tests
-test-all: $(BUILD_DIR)/native_test $(BUILD_DIR)/std_test $(BUILD_DIR)/value_abi
+test-all: $(BUILD_DIR)/native_test $(BUILD_DIR)/std_test $(BUILD_DIR)/value_abi $(ITERATOR_FAILURE_TEST)
 	@echo ""
 	@echo "Running All Tests..."
 	@echo "===================="
@@ -162,6 +172,7 @@ test-all: $(BUILD_DIR)/native_test $(BUILD_DIR)/std_test $(BUILD_DIR)/value_abi
 	@$(BUILD_DIR)/std_test
 	@echo ""
 	@$(BUILD_DIR)/value_abi
+	@$(ITERATOR_FAILURE_TEST)
 	@echo "✓ All native, std and C tests passed!"
 
 # Build all tests
