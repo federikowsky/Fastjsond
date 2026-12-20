@@ -23,10 +23,10 @@ extern "C" {
 typedef struct fj_parser_s* fj_parser;
 typedef struct fj_document_s* fj_document;
 
-/* Value is passed by value (16 bytes) for efficiency */
+/* Opaque, copyable view. A lookup or iteration does not invalidate it.
+ * Keep its document alive. Zero initialization yields an invalid view. */
 typedef struct fj_value_s {
-    void* impl;      /* Pointer to simdjson::dom::element or ondemand::value */
-    void* doc;       /* Back-pointer to document for lifetime tracking */
+    uintptr_t opaque[2];
 } fj_value;
 
 /* ============================================================================
@@ -105,7 +105,7 @@ void fj_parser_free(fj_parser p);
 /**
  * Parse JSON string.
  * @param p Parser instance
- * @param json JSON string (must remain valid until document is freed)
+ * @param json JSON input (must remain valid during this call)
  * @param len Length of JSON string
  * @param doc Output document handle
  * @return Error code
@@ -200,12 +200,12 @@ fj_error fj_value_get_double(fj_value v, double* out);
 /**
  * Get string value (zero-copy).
  * @param v Value
- * @param out Output string pointer (points into JSON buffer!)
+ * @param out Output pointer into decoded document storage
  * @param len Output string length
  * @return Error code
  * 
- * WARNING: Returned string is NOT null-terminated and points into
- * the original JSON buffer. Valid only while document exists.
+ * Use the returned length: JSON strings may contain a zero byte.
+ * The slice is valid only while the document exists.
  */
 fj_error fj_value_get_string(fj_value v, const char** out, size_t* len);
 

@@ -16,10 +16,9 @@ extern (C):
 alias fj_parser = void*;
 alias fj_document = void*;
 
-/// Value is passed by value (16 bytes) for efficiency
+/// Opaque two-word view borrowed from the originating document.
 struct fj_value {
-    void* impl;
-    void* doc;
+    size_t[2] opaque;
 }
 
 /* ============================================================================

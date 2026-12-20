@@ -20,7 +20,7 @@ SIMD instruction sets (AVX2, SSE4.2, NEON) are auto-detected at runtime.
 ## Features
 
 - ⚡ **High Performance**: 7-20x faster than `std.json` on typical workloads
-- 🔒 **Zero-Copy**: Native API returns string slices directly into the JSON buffer
+- 🔒 **Zero-Copy**: Native API returns string slices directly into the decoded document
 - 🔄 **Drop-in Replacement**: `fastjsond.std` is API-compatible with `std.json`
 - 🛡️ **Type-Safe**: Strong typing with `JsonType`, `JsonError`, and `Result<T>` types
 - 🧵 **Thread-Safe std API**: `JSONValue` is immutable and thread-safe after creation
@@ -83,7 +83,7 @@ if (!doc.valid) {
     return;
 }
 
-// Zero-copy: getString returns slice into original buffer
+// getString borrows decoded text from the live document
 const(char)[] name = doc.root["name"].getString;
 long ver = doc.root["version"].getInt;
 
@@ -418,7 +418,7 @@ try {
 ## Thread Safety
 
 **Native API:**
-- A live `Document` retains its DOM tape and decoded strings across subsequent parses on the same `Parser`. Sequential parses reuse the warm tape. Copy strings that must outlive the document. Read child `Value` handles promptly: retaining them across unrelated traversals is not a supported stability guarantee.
+- A live `Document` retains its DOM tape and decoded strings across subsequent parses on the same `Parser`. Sequential parses reuse the warm tape. Copy strings that must outlive the document. A copied child `Value` from a lookup or iteration keeps identifying its element across other reads, including after an iterator ends; it does not extend the document lifetime.
 - Object keys are matched by the complete D slice, including empty names and embedded zero bytes.
 - `Parser` is **NOT thread-safe** - use one per thread (thread-local recommended)
 - `Document` is **NOT thread-safe** - owned by creating thread
@@ -463,7 +463,7 @@ For comprehensive benchmark results, see [benchmarks/README.md](benchmarks/READM
 
 ## String Lifetime
 
-Native API strings are borrowed references into the original JSON buffer. They are valid only while the Document exists.
+Native API strings borrow decoded storage from the document. They are valid only while the Document exists.
 
 **Important:** `getString()` throws `JsonException` on error (coherent with other `get*()` methods). Use `tryString()` for `@nogc` contexts or explicit error handling.
 

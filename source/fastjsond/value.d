@@ -4,7 +4,7 @@
  * Represents a JSON value. Borrows data from Document.
  * Valid only while the parent Document exists.
  *
- * WARNING: Zero-copy strings point into the original JSON buffer.
+ * WARNING: String slices borrow decoded storage from the Document.
  * Copy with .idup if you need to keep them beyond Document lifetime.
  */
 module fastjsond.value;
@@ -15,8 +15,8 @@ import fastjsond.bindings;
 /**
  * JSON Value - borrowed reference to a JSON element.
  *
- * This is a lightweight handle (16 bytes) that references data
- * owned by a Document. It becomes invalid when the Document is destroyed.
+ * This two-word view borrows from its Document. Copies keep identifying the
+ * same element across further lookups and iteration, until the Document is destroyed.
  *
  * Example:
  * ---
@@ -139,7 +139,7 @@ struct Value {
     /**
      * Get string value (zero-copy).
      *
-     * WARNING: Returns a slice into the original JSON buffer.
+     * WARNING: Returns a slice of the decoded storage owned by the Document.
      * Valid only while Document exists. Use .idup to copy.
      *
      * Throws JsonException on type mismatch or invalid value.
