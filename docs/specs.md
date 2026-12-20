@@ -518,6 +518,8 @@ Native strings borrow decoded storage retained by their Document. A second parse
 
 The C/D bridge copies the representation of the bundled, trivially copyable DOM element into an opaque two-word handle. Size, alignment and the absence of ambiguous object representations are checked when the bridge is compiled. The all-zero handle denotes an invalid view, distinct from a JSON null. No per-child arena or thread-local slots are used. Applications using the high-level D API need no source changes. Low-level clients must rebuild bindings together and treat `fj_value` as opaque: the old `impl`/`doc` fields are no longer part of the header. Do not mix, persist, construct or interpret the old and new representations. No general cross-version binary compatibility is promised.
 
+Iteration of a mismatched or default view still visits no entries. If native iterator setup fails on a valid container, each form of `foreach` raises the existing `JsonException` with its cause; `fastjsond.std.parseJSON` reports its existing `JSONException` and does not return a partial owning value. The Linux owner suite injects that error at the C boundary and verifies a subsequent traversal.
+
 ```d
 const(char)[] getString() {
     auto parser = Parser();

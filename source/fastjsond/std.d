@@ -24,9 +24,7 @@ module fastjsond.std;
 
 import fastjsond.parser : Parser;
 import fastjsond.value : Value;
-import fastjsond.types : JsonType, JsonError, JsonException;
-import fastjsond.bindings : fj_object_iter, fj_object_iter_new, fj_object_iter_next, 
-                            fj_object_iter_free, fj_value, FjError;
+import fastjsond.types : JsonType, JsonException;
 
 import std.array : Appender, appender;
 import std.conv : to;
@@ -433,7 +431,11 @@ JSONValue parseJSON(const(char)[] json) {
         throw new JSONException("Parse error: " ~ doc.errorMessage.idup);
     }
     
-    return convertValue(doc.root);
+    try {
+        return convertValue(doc.root);
+    } catch (JsonException e) {
+        throw new JSONException(e.msg);
+    }
 }
 
 /// Convert native Value to JSONValue (copies data)
@@ -468,18 +470,8 @@ private JSONValue convertValue(Value val) {
         
         case JsonType.object:
             JSONValue[string] obj;
-            // Use explicit string key iteration for objects
-            fj_object_iter iter;
-            if (fj_object_iter_new(val.handle, &iter) == FjError.success) {
-                scope(exit) fj_object_iter_free(iter);
-                
-                const(char)* key;
-                size_t keyLen;
-                fj_value fval;
-                while (fj_object_iter_next(iter, &key, &keyLen, &fval)) {
-                    obj[key[0 .. keyLen].idup] = convertValue(Value(fval));
-                }
-            }
+            foreach (const(char)[] key, Value field; val)
+                obj[key.idup] = convertValue(field);
             return JSONValue(obj);
     }
 }
