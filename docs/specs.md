@@ -514,7 +514,9 @@ string name = json["name"].str;
 
 ### Critical: Zero-Copy String Lifetime
 
-Native strings borrow decoded storage retained by their Document. A second parse on the same Parser has separate storage while the first Document is live. A sequential parse can reuse the released tape. Keep the Document alive, and copy a string if it must escape. Child Value handles returned by lookups/iterators have a separate transient-view limitation; do not retain them across unrelated traversals.
+Native strings borrow decoded storage retained by their Document. A second parse on the same Parser has separate storage while the first Document is live. A sequential parse can reuse the released tape. Keep the Document alive, and copy a string if it must escape. A child `Value` from a lookup or iterator is a copyable, non-owning DOM view. Later reads, including on another live document, and iterator destruction do not change its identity. The originating Document must remain live.
+
+The C/D bridge copies the representation of the bundled, trivially copyable DOM element into an opaque two-word handle. Size, alignment and the absence of ambiguous object representations are checked when the bridge is compiled. The all-zero handle denotes an invalid view, distinct from a JSON null. No per-child arena or thread-local slots are used. Applications using the high-level D API need no source changes. Low-level clients must rebuild bindings together and treat `fj_value` as opaque: the old `impl`/`doc` fields are no longer part of the header. Do not mix, persist, construct or interpret the old and new representations. No general cross-version binary compatibility is promised.
 
 ```d
 const(char)[] getString() {

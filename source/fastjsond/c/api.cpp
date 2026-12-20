@@ -10,6 +10,7 @@
 #include <new>
 #include <memory>
 #include <cstring>
+#include <type_traits>
 
 using namespace simdjson;
 
@@ -28,8 +29,33 @@ struct fj_parser_s {
 struct fj_document_s {
     // Strings and tape belong to the parsed document, not the parser workspace.
     std::shared_ptr<dom::document> tape;
-    dom::element root;
 };
+
+// Copy the native view, not its target. No dependence on private member offsets.
+static_assert(std::is_trivially_copyable_v<dom::element>);
+static_assert(std::has_unique_object_representations_v<dom::element>);
+static_assert(sizeof(fj_value) == sizeof(dom::element));
+static_assert(alignof(fj_value) == alignof(dom::element));
+
+static inline fj_value pack(dom::element elem) noexcept {
+    fj_value value;
+    // Copy complete words so the bridge need not spill a returned element to the stack.
+    auto bytes = reinterpret_cast<const unsigned char*>(&elem);
+    for (size_t i = 0; i < 2; ++i)
+        std::memcpy(&value.opaque[i], bytes + i * sizeof(uintptr_t), sizeof(uintptr_t));
+    return value;
+}
+
+static inline dom::element unpack(fj_value value) noexcept {
+    dom::element elem;
+    std::memcpy(static_cast<void*>(&elem), &value, sizeof(elem));
+    return elem;
+}
+
+static inline bool valid(fj_value value) noexcept {
+    // Every live DOM reference contains a document address; {} is reserved.
+    return (value.opaque[0] | value.opaque[1]) != 0;
+}
 
 struct fj_array_iter_s {
     dom::array array;
@@ -139,7 +165,7 @@ fj_error fj_parser_parse(fj_parser p, const char* json, size_t len, fj_document*
             *doc = nullptr;
             return map_error(result.error());
         }
-        *doc = new fj_document_s{p->tape, result.value()};
+        *doc = new fj_document_s{p->tape};
         return FJ_SUCCESS;
     } catch (const std::bad_alloc&) {
         *doc = nullptr;
@@ -164,10 +190,7 @@ void fj_document_free(fj_document doc) {
 }
 
 fj_value fj_document_root(fj_document doc) {
-    fj_value v;
-    v.impl = doc ? reinterpret_cast<void*>(&doc->root) : nullptr;
-    v.doc = doc;
-    return v;
+    return doc ? pack(doc->tape->root()) : fj_value{};
 }
 
 fj_error fj_document_error(fj_document doc) {
@@ -219,53 +242,49 @@ const char* fj_error_message(fj_error err) {
  * Value Type Functions
  * ============================================================================ */
 
-static inline dom::element* get_element(fj_value v) {
-    return reinterpret_cast<dom::element*>(v.impl);
-}
-
 fj_type fj_value_type(fj_value v) {
-    if (!v.impl) return FJ_TYPE_NULL;
-    return map_type(get_element(v)->type());
+    if (!valid(v)) return FJ_TYPE_NULL;
+    return map_type(unpack(v).type());
 }
 
 bool fj_value_is_null(fj_value v) {
-    return v.impl && get_element(v)->is_null();
+    return valid(v) && unpack(v).is_null();
 }
 
 bool fj_value_is_bool(fj_value v) {
-    return v.impl && get_element(v)->is_bool();
+    return valid(v) && unpack(v).is_bool();
 }
 
 bool fj_value_is_int64(fj_value v) {
-    return v.impl && get_element(v)->is_int64();
+    return valid(v) && unpack(v).is_int64();
 }
 
 bool fj_value_is_uint64(fj_value v) {
-    return v.impl && get_element(v)->is_uint64();
+    return valid(v) && unpack(v).is_uint64();
 }
 
 bool fj_value_is_double(fj_value v) {
-    return v.impl && get_element(v)->is_double();
+    return valid(v) && unpack(v).is_double();
 }
 
 bool fj_value_is_number(fj_value v) {
-    if (!v.impl) return false;
-    auto t = get_element(v)->type();
+    if (!valid(v)) return false;
+    auto t = unpack(v).type();
     return t == dom::element_type::INT64 || 
            t == dom::element_type::UINT64 || 
            t == dom::element_type::DOUBLE;
 }
 
 bool fj_value_is_string(fj_value v) {
-    return v.impl && get_element(v)->is_string();
+    return valid(v) && unpack(v).is_string();
 }
 
 bool fj_value_is_array(fj_value v) {
-    return v.impl && get_element(v)->is_array();
+    return valid(v) && unpack(v).is_array();
 }
 
 bool fj_value_is_object(fj_value v) {
-    return v.impl && get_element(v)->is_object();
+    return valid(v) && unpack(v).is_object();
 }
 
 /* ============================================================================
@@ -273,45 +292,45 @@ bool fj_value_is_object(fj_value v) {
  * ============================================================================ */
 
 fj_error fj_value_get_bool(fj_value v, bool* out) {
-    if (!v.impl || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_bool();
+    auto result = unpack(v).get_bool();
     if (result.error()) return map_error(result.error());
     *out = result.value();
     return FJ_SUCCESS;
 }
 
 fj_error fj_value_get_int64(fj_value v, int64_t* out) {
-    if (!v.impl || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_int64();
+    auto result = unpack(v).get_int64();
     if (result.error()) return map_error(result.error());
     *out = result.value();
     return FJ_SUCCESS;
 }
 
 fj_error fj_value_get_uint64(fj_value v, uint64_t* out) {
-    if (!v.impl || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_uint64();
+    auto result = unpack(v).get_uint64();
     if (result.error()) return map_error(result.error());
     *out = result.value();
     return FJ_SUCCESS;
 }
 
 fj_error fj_value_get_double(fj_value v, double* out) {
-    if (!v.impl || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_double();
+    auto result = unpack(v).get_double();
     if (result.error()) return map_error(result.error());
     *out = result.value();
     return FJ_SUCCESS;
 }
 
 fj_error fj_value_get_string(fj_value v, const char** out, size_t* len) {
-    if (!v.impl || !out || !len) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out || !len) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_string();
+    auto result = unpack(v).get_string();
     if (result.error()) return map_error(result.error());
     std::string_view sv = result.value();
     *out = sv.data();
@@ -324,29 +343,14 @@ fj_error fj_value_get_string(fj_value v, const char** out, size_t* len) {
  * ============================================================================ */
 
 fj_error fj_value_get_field(fj_value v, const char* key, fj_value* out) {
-    if (!v.impl || !key || !out) return FJ_ERROR_UNINITIALIZED;
-    
-    auto obj_result = get_element(v)->get_object();
-    if (obj_result.error()) return map_error(obj_result.error());
-    
-    auto field_result = obj_result.value()[key];
-    if (field_result.error()) return map_error(field_result.error());
-    
-    /* Store element in document's memory */
-    static thread_local dom::element stored_elements[256];
-    static thread_local size_t stored_idx = 0;
-    stored_idx = (stored_idx + 1) % 256;
-    stored_elements[stored_idx] = field_result.value();
-    
-    out->impl = &stored_elements[stored_idx];
-    out->doc = v.doc;
-    return FJ_SUCCESS;
+    if (!key || !out) return FJ_ERROR_UNINITIALIZED;
+    return fj_value_get_field_len(v, key, std::strlen(key), out);
 }
 
 fj_error fj_value_get_field_len(fj_value v, const char* key, size_t key_len, fj_value* out) {
-    if (!v.impl || (!key && key_len)) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || (!key && key_len)) return FJ_ERROR_UNINITIALIZED;
     
-    auto obj_result = get_element(v)->get_object();
+    auto obj_result = unpack(v).get_object();
     if (obj_result.error()) return map_error(obj_result.error());
     
     auto field_result = obj_result.value()[std::string_view(key ? key : "", key_len)];
@@ -354,30 +358,18 @@ fj_error fj_value_get_field_len(fj_value v, const char* key, size_t key_len, fj_
     
     if (!out) return FJ_SUCCESS;  // presence query; no child view requested
 
-    static thread_local dom::element stored_elements[256];
-    static thread_local size_t stored_idx = 0;
-    stored_idx = (stored_idx + 1) % 256;
-    stored_elements[stored_idx] = field_result.value();
-    
-    out->impl = &stored_elements[stored_idx];
-    out->doc = v.doc;
+    *out = pack(field_result.value());
     return FJ_SUCCESS;
 }
 
 bool fj_value_has_field(fj_value v, const char* key) {
-    if (!v.impl || !key) return false;
-    
-    auto obj_result = get_element(v)->get_object();
-    if (obj_result.error()) return false;
-    
-    auto field_result = obj_result.value()[key];
-    return !field_result.error();
+    return key && fj_value_get_field_len(v, key, std::strlen(key), nullptr) == FJ_SUCCESS;
 }
 
 fj_error fj_value_object_size(fj_value v, size_t* out) {
-    if (!v.impl || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_object();
+    auto result = unpack(v).get_object();
     if (result.error()) return map_error(result.error());
     *out = result.value().size();
     return FJ_SUCCESS;
@@ -388,28 +380,22 @@ fj_error fj_value_object_size(fj_value v, size_t* out) {
  * ============================================================================ */
 
 fj_error fj_value_get_index(fj_value v, size_t idx, fj_value* out) {
-    if (!v.impl || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out) return FJ_ERROR_UNINITIALIZED;
     
-    auto arr_result = get_element(v)->get_array();
+    auto arr_result = unpack(v).get_array();
     if (arr_result.error()) return map_error(arr_result.error());
     
     auto elem_result = arr_result.value().at(idx);
     if (elem_result.error()) return map_error(elem_result.error());
     
-    static thread_local dom::element stored_elements[256];
-    static thread_local size_t stored_idx = 0;
-    stored_idx = (stored_idx + 1) % 256;
-    stored_elements[stored_idx] = elem_result.value();
-    
-    out->impl = &stored_elements[stored_idx];
-    out->doc = v.doc;
+    *out = pack(elem_result.value());
     return FJ_SUCCESS;
 }
 
 fj_error fj_value_array_size(fj_value v, size_t* out) {
-    if (!v.impl || !out) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !out) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_array();
+    auto result = unpack(v).get_array();
     if (result.error()) return map_error(result.error());
     *out = result.value().size();
     return FJ_SUCCESS;
@@ -420,9 +406,9 @@ fj_error fj_value_array_size(fj_value v, size_t* out) {
  * ============================================================================ */
 
 fj_error fj_array_iter_new(fj_value v, fj_array_iter* iter) {
-    if (!v.impl || !iter) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !iter) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_array();
+    auto result = unpack(v).get_array();
     if (result.error()) return map_error(result.error());
     
     try {
@@ -438,13 +424,7 @@ bool fj_array_iter_next(fj_array_iter iter, fj_value* out) {
     
     if (iter->current == iter->end) return false;
     
-    static thread_local dom::element stored_elements[256];
-    static thread_local size_t stored_idx = 0;
-    stored_idx = (stored_idx + 1) % 256;
-    stored_elements[stored_idx] = *iter->current;
-    
-    out->impl = &stored_elements[stored_idx];
-    out->doc = nullptr;
+    *out = pack(*iter->current);
     
     ++iter->current;
     return true;
@@ -455,9 +435,9 @@ void fj_array_iter_free(fj_array_iter iter) {
 }
 
 fj_error fj_object_iter_new(fj_value v, fj_object_iter* iter) {
-    if (!v.impl || !iter) return FJ_ERROR_UNINITIALIZED;
+    if (!valid(v) || !iter) return FJ_ERROR_UNINITIALIZED;
     
-    auto result = get_element(v)->get_object();
+    auto result = unpack(v).get_object();
     if (result.error()) return map_error(result.error());
     
     try {
@@ -478,13 +458,7 @@ bool fj_object_iter_next(fj_object_iter iter, const char** key, size_t* key_len,
     *key = k.data();
     *key_len = k.size();
     
-    static thread_local dom::element stored_elements[256];
-    static thread_local size_t stored_idx = 0;
-    stored_idx = (stored_idx + 1) % 256;
-    stored_elements[stored_idx] = field.value;
-    
-    val->impl = &stored_elements[stored_idx];
-    val->doc = nullptr;
+    *val = pack(field.value);
     
     ++iter->current;
     return true;

@@ -145,8 +145,15 @@ test-std: $(BUILD_DIR)/std_test
 	@echo "========================"
 	@$(BUILD_DIR)/std_test
 
+# Compile the public bridge client as C, independently of its C++ implementation.
+$(BUILD_DIR)/value_abi.o: $(TEST_DIR)/value_abi.c $(C_SRC_DIR)/api.h | $(BUILD_DIR)
+	$(CC) -std=c11 -I$(C_SRC_DIR) -c $< -o $@
+
+$(BUILD_DIR)/value_abi: $(BUILD_DIR)/value_abi.o $(LIB_OUT)
+	$(CXX) $^ -o $@
+
 # Run all tests
-test-all: $(BUILD_DIR)/native_test $(BUILD_DIR)/std_test
+test-all: $(BUILD_DIR)/native_test $(BUILD_DIR)/std_test $(BUILD_DIR)/value_abi
 	@echo ""
 	@echo "Running All Tests..."
 	@echo "===================="
@@ -154,7 +161,8 @@ test-all: $(BUILD_DIR)/native_test $(BUILD_DIR)/std_test
 	@echo ""
 	@$(BUILD_DIR)/std_test
 	@echo ""
-	@echo "✓ All native and std tests passed!"
+	@$(BUILD_DIR)/value_abi
+	@echo "✓ All native, std and C tests passed!"
 
 # Build all tests
 tests-build: $(TEST_TARGETS)

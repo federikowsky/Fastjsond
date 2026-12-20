@@ -58,6 +58,61 @@ void main() {
                first.root["name"].getString == "left" && second.root["name"].getString == "right";
     });
 
+    test("Saved member remains the same across reads of another live document", {
+        auto parser = Parser.create();
+        auto left = parser.parse(`{"entry":{"name":"first"}}`);
+        auto right = parser.parse(`{"entry":{"name":"other"}}`);
+        auto saved = left.root["entry"];
+        auto copy = saved;
+        foreach (_; 0 .. 512)
+            if (right.root["entry"]["name"].getString != "other") return false;
+        return saved["name"].getString == "first" && copy["name"].getString == "first";
+    });
+
+    test("Saved index survives further array reads", {
+        auto parser = Parser.create();
+        auto doc = parser.parse(`[17,42]`);
+        auto saved = doc.root[0];
+        foreach (_; 0 .. 513)
+            if (doc.root[1].getInt != 42) return false;
+        return saved.getInt == 17;
+    });
+
+    test("Array iteration returns distinct values usable after the iterator ends", {
+        import std.algorithm.iteration : map;
+        import std.array : join;
+        import std.conv : to;
+        import std.range : iota;
+        enum count = 600;
+        auto parser = Parser.create();
+        auto doc = parser.parse("[" ~ iota(count).map!(n => n.to!string).join(",") ~ "]");
+        Value[count] saved;
+        size_t used;
+        foreach (Value v; doc.root) saved[used++] = v;
+        if (used != count) return false;
+        foreach (i, ref v; saved) if (v.getInt != cast(long)i) return false;
+        return true;
+    });
+
+    test("Object iteration returns distinct values usable after the iterator ends", {
+        import std.algorithm.iteration : map;
+        import std.array : join;
+        import std.conv : to;
+        import std.range : iota;
+        enum count = 600;
+        auto parser = Parser.create();
+        auto doc = parser.parse("{" ~ iota(count).map!(n => `"` ~ n.to!string ~ `":` ~ n.to!string).join(",") ~ "}");
+        Value[count] saved;
+        size_t used;
+        foreach (const(char)[] key, Value v; doc.root) {
+            saved[key.to!size_t] = v;
+            ++used;
+        }
+        if (used != count) return false;
+        foreach (i, ref v; saved) if (v.getInt != cast(long)i) return false;
+        return true;
+    });
+
     test("Document outlives parser and a failed subsequent parse", {
         Document makeDocument() {
             auto parser = Parser.create();

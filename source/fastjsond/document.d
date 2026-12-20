@@ -15,7 +15,7 @@ import fastjsond.bindings;
  *
  * Owns a lease on the parsed DOM tape. The parser can parse again or go out
  * of scope without invalidating the document. Strings borrow from this tape.
- * Child Value handles used for traversal are transient; copy out what must escape.
+ * Child values may be copied and revisited for the lifetime of this Document.
  *
  * Move-only semantics: cannot be copied, only moved.
  *
@@ -108,7 +108,7 @@ struct Document {
      */
     Value root() @nogc nothrow {
         if (handle is null) {
-            return Value(fj_value(null, null));
+            return Value.init;
         }
         return Value(fj_document_root(handle));
     }

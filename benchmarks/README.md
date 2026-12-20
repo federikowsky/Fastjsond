@@ -142,3 +142,20 @@ taskset -c 5 ./dom-cost overlap 4096 30000
 Cross both lifetime modes with 0 and 4,096 padding characters **inside** the JSON string. Each fresh process warms 1,000 pairs, then measures 30,000 pairs; divide elapsed ns by 60,000 for ns/document including lookup and release. Rotate A1/B/A2 for five blocks. Compile separately with `-DCOUNT_NEW` to count requested C++ new/new[] calls and bytes; those timings have no performance standing. These counters do not cover the whole native allocator or D-GC. Linux x86-64 container, AMD EPYC 9V74, GCC 14.2; CPU quota/hypervisor placement unavailable. Absolute timings are indicative.
 
 The design experiment held the entire parser (`engine`), allocated a fresh DOM per parse (`fresh`), or retained only the DOM tape (`tape`). Compared with allocating every DOM, retaining the tape removed two counted C++ allocations per warm sequential parse. Live-overlap costs include new DOM storage; they depend on payload and lifetime.
+
+## Retained DOM values, 20 December 2026
+
+A child view remains meaningful until its document dies. To test cost independently of that new guarantee, [the driver](evidence/2026-12-20/value_cost.d) checks five operations where the old and new implementations both give correct answers: root type, two member lookups, an indexed read, a complete eight-value iteration, and a warm parse/read/release. It excludes JSON generation, setup, warm-up, logging and network. The parse case includes the native document wrapper. Never compare the time of an incorrect retained read with the time of a correct one.
+
+Build both worktrees with the same LDC, C++ compiler, flags and [driver](evidence/2026-12-20/value_cost.d). From the shared parent directory, set SRC to each checkout in turn and DRV to the absolute path of this revision's `benchmarks/evidence/2026-12-20` directory:
+
+```sh
+make -C "$SRC" -j2 CXX=c++ lib
+c++ -O2 -std=c++17 -c "$DRV/count_new.cpp" -o count_new.o
+ldc2 -O2 -release -enable-inlining -I"$SRC/source" "$DRV/value_cost.d"   "$SRC/build/libfastjsond.a" -L-lstdc++ -of="$SRC/cost"
+ldc2 -O2 -release -enable-inlining -d-version=CountNew -I"$SRC/source" "$DRV/value_cost.d"   "$SRC/build/libfastjsond.a" count_new.o -L-lstdc++ -L--wrap=_Znwm -L--wrap=_Znam -of="$SRC/count"
+```
+
+From the shared parent directory, `python3 "$DRV/compare.py" base/cost candidate/cost base/count candidate/count 5` rotates three fresh processes (A1/B/A2, A1 and A2 the same binary) across nine timing blocks and three separate allocation blocks, pinned to logical CPU 5. Warm-up 10,000 calls per case; measured loop counts, errors and checksums are in [all selected rows](evidence/2026-12-20/words.csv). D-GC enabled, collection before each timed section, thread allocation counter and process collection delta; GNU ld wraps ordinary linked C++ new/new[] on x86-64, not malloc/aligned allocations or full process memory. Count-build timings do not estimate performance.
+
+Linux x86-64, GCC 14.2, LDC 1.42.0, Makefile native ISA flags, one client thread, no socket. Baseline `edc162ae372a2e9b78a0ce64e585520cd23d4cb4` has the same bridge as Aurora's earlier pin `a07a5e3ad55e90ca8574552706b4c3d41b27a785`. Also retain [the first correct but slower variant](evidence/2026-12-20/bulk.csv): to reconstruct it, replace the word loop in `pack` with `std::memcpy(&value, &elem, sizeof(value));`. On this compiler that emits a store to the stack followed by a wide reload in the lookup result. No end-to-end throughput inference follows.
